@@ -47,17 +47,26 @@
   --tab-background-color-hover: var(--toolbarbutton-background-color-hover, var(--tab-background-color-selected)) !important;
 }
 
-:root[lwtheme][lwt-toolbar="dark"] {
+/* Zen's toolbar text uses light-dark(). Set the scheme before Firefox
+ * infers brighttext from that text color for add-on icons. */
+:root[lwtheme][lwt-toolbar="dark"],
+:root[lwtheme][lwt-toolbar="dark"] toolbar {
   color-scheme: dark !important;
 }
 
-:root[lwtheme][lwt-toolbar="light"] {
+:root[lwtheme][lwt-toolbar="light"],
+:root[lwtheme][lwt-toolbar="light"] toolbar {
   color-scheme: light !important;
 }
 
-/* Own the variables on Zen's two background layers as well. */
 :root[lwtheme] #zen-main-app-wrapper {
   --zen-main-browser-background: var(--lwt-accent-color) !important;
+}
+
+/* Override Zen's inline backgrounds so the separate URL bar row matches the sidebar. */
+:root[lwtheme] #zen-browser-background {
+  --zen-main-browser-background: var(--toolbar-background-color, var(--lwt-accent-color)) !important;
+  --zen-main-browser-background-old: var(--toolbar-background-color, var(--lwt-accent-color)) !important;
 }
 
 /* In normal mode Zen leaves the sidebar toolbox transparent. Compact mode
