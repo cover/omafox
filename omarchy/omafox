@@ -345,8 +345,6 @@ current_theme_name() {
 build_payload() {
   local theme_name key value separator=""
 
-  require_quattro
-  read_palette
   theme_name=$(current_theme_name)
 
   printf '{"protocol":"%s","version":%d,"action":"%s","theme":"%s","palette":{' \
@@ -365,8 +363,9 @@ sync_theme() {
   local payload
   require_quattro
   read_palette
-  refresh_blank_page_styles
   payload=$(build_payload)
+  refresh_zen_bridges
+  refresh_blank_page_styles
   store_theme_payload "$payload"
 }
 
@@ -463,6 +462,62 @@ validate_zen_bridge() {
   [[ ! -f $target ]] || zen_bridge_owned "$target" || fail "refusing to modify unmanaged Zen bridge: $target"
 }
 
+zen_bridge_css() {
+  local toolbar_background=$1
+
+  cat "$ZEN_BRIDGE_SOURCE" || return 1
+  cat <<EOF
+
+/* Match the live toolbar color across Zen's backdrop and workspace layers. */
+:root:not([lwtheme]) #zen-main-app-wrapper {
+  --zen-themed-toolbar-bg-transparent: $toolbar_background !important;
+}
+
+:root:not([lwtheme]) #zen-browser-background {
+  --zen-main-browser-background: $toolbar_background !important;
+  --zen-main-browser-background-old: $toolbar_background !important;
+}
+
+:root:not([lwtheme]) #zen-toolbar-background {
+  --zen-main-browser-background-toolbar: $toolbar_background !important;
+  --zen-main-browser-background-toolbar-old: $toolbar_background !important;
+}
+EOF
+}
+
+write_zen_bridge() {
+  local target=$1 temporary_file
+
+  validate_zen_bridge "$target"
+  temporary_file=$(mktemp "$(dirname "$target")/.omafox.css.XXXXXX")
+  if ! zen_bridge_css "${OMAFOX_PALETTE[dark_background]}" > "$temporary_file" \
+      || ! chmod 600 "$temporary_file" \
+      || ! mv -fT "$temporary_file" "$target"; then
+    rm -f "$temporary_file"
+    fail "could not write Zen bridge: $target"
+  fi
+}
+
+zen_bridge_configured() {
+  local profile=$1
+
+  zen_bridge_owned "$profile/chrome/omafox.css" \
+    && managed_block_present "$profile/chrome/userChrome.css" "$ZEN_CSS_BEGIN" "$ZEN_CSS_END" \
+    && managed_block_present "$profile/user.js" "$ZEN_PREFS_BEGIN" "$ZEN_PREFS_END"
+}
+
+refresh_zen_bridges() {
+  local profile
+  local -a profiles=()
+
+  [[ -f $ZEN_PROFILES_FILE ]] && zen_bridge_owned "$ZEN_BRIDGE_SOURCE" || return 0
+  mapfile -t profiles < <(list_unique_zen_profiles)
+  for profile in "${profiles[@]}"; do
+    zen_bridge_configured "$profile" || continue
+    write_zen_bridge "$profile/chrome/omafox.css"
+  done
+}
+
 validate_managed_block() {
   local target=$1 begin=$2 end=$3 begin_count end_count begin_match end_match
 
@@ -554,10 +609,9 @@ configure_zen_profile() {
   user_chrome="$chrome_dir/userChrome.css"
   user_prefs="$profile/user.js"
 
-  validate_zen_bridge "$bridge_target"
   validate_managed_block "$user_chrome" "$ZEN_CSS_BEGIN" "$ZEN_CSS_END"
   validate_managed_block "$user_prefs" "$ZEN_PREFS_BEGIN" "$ZEN_PREFS_END"
-  install -m 600 "$ZEN_BRIDGE_SOURCE" "$bridge_target"
+  write_zen_bridge "$bridge_target"
   install_zen_user_chrome "$user_chrome"
   install_zen_user_prefs "$user_prefs"
   printf 'Configured Zen profile: %s\n' "$profile"
@@ -593,6 +647,7 @@ setup_zen_profiles() {
   (( ${#existing_profiles[@]} > 0 )) || return 0
   zen_bridge_owned "$ZEN_BRIDGE_SOURCE" || \
     fail "packaged Zen bridge is missing or invalid: $ZEN_BRIDGE_SOURCE"
+  read_palette
   for profile in "${existing_profiles[@]}"; do
     validate_zen_profile "$profile"
   done
@@ -888,7 +943,7 @@ managed_marker_present() {
 }
 
 zen_profile_status() {
-  local profile=$1 bridge user_chrome user_prefs
+  local profile=$1 toolbar_background=$2 bridge user_chrome user_prefs
 
   bridge="$profile/chrome/omafox.css"
   user_chrome="$profile/chrome/userChrome.css"
@@ -896,10 +951,9 @@ zen_profile_status() {
 
   if [[ -e $bridge || -L $bridge ]] && ! zen_bridge_owned "$bridge"; then
     printf 'conflict'
-  elif zen_bridge_owned "$bridge" \
-      && managed_block_present "$user_chrome" "$ZEN_CSS_BEGIN" "$ZEN_CSS_END" \
-      && managed_block_present "$user_prefs" "$ZEN_PREFS_BEGIN" "$ZEN_PREFS_END"; then
-    if [[ -f $ZEN_BRIDGE_SOURCE ]] && ! cmp -s "$ZEN_BRIDGE_SOURCE" "$bridge"; then
+  elif zen_bridge_configured "$profile"; then
+    if [[ -n $toolbar_background && -f $ZEN_BRIDGE_SOURCE ]] \
+        && ! cmp -s "$bridge" <(zen_bridge_css "$toolbar_background"); then
       printf 'outdated'
     else
       printf 'configured'
@@ -914,7 +968,7 @@ zen_profile_status() {
 }
 
 show_zen_status() {
-  local profile found=0
+  local profile found=0 toolbar_background=""
   local -a profiles=()
 
   if [[ ! -f $ZEN_PROFILES_FILE ]]; then
@@ -922,11 +976,16 @@ show_zen_status() {
     return 0
   fi
 
+  if [[ -f $QUATTRO_THEME_DIR/colors.toml && -r $QUATTRO_THEME_DIR/colors.toml ]]; then
+    read_palette
+    toolbar_background=${OMAFOX_PALETTE[dark_background]}
+  fi
+
   mapfile -t profiles < <(list_unique_zen_profiles)
   for profile in "${profiles[@]}"; do
     found=1
     if [[ -d $profile ]]; then
-      printf 'Zen profile: %s (%s)\n' "$profile" "$(zen_profile_status "$profile")"
+      printf 'Zen profile: %s (%s)\n' "$profile" "$(zen_profile_status "$profile" "$toolbar_background")"
     else
       printf 'Zen profile: %s (missing)\n' "$profile"
     fi
@@ -1055,7 +1114,11 @@ main() {
 
   case $command in
     sync) sync_theme ;;
-    payload) build_payload ;;
+    payload)
+      require_quattro
+      read_palette
+      build_payload
+      ;;
     status) show_status ;;
     setup) setup_omafox ;;
     remove) remove_omafox ;;

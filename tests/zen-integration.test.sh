@@ -35,6 +35,21 @@ assert_not_contains() {
   fi
 }
 
+assert_zen_bridge() {
+  local profile=$1 background=$2 css
+
+  css="$profile/chrome/omafox.css"
+  cmp -n "$(stat -c '%s' "$ZEN_BRIDGE_SOURCE")" "$ZEN_BRIDGE_SOURCE" "$css"
+  grep -Fqx ':root:not([lwtheme]) #zen-main-app-wrapper {' "$css"
+  grep -Fqx ':root:not([lwtheme]) #zen-browser-background {' "$css"
+  grep -Fqx ':root:not([lwtheme]) #zen-toolbar-background {' "$css"
+  grep -Fqx -- "  --zen-themed-toolbar-bg-transparent: $background !important;" "$css"
+  grep -Fqx -- "  --zen-main-browser-background: $background !important;" "$css"
+  grep -Fqx -- "  --zen-main-browser-background-old: $background !important;" "$css"
+  grep -Fqx -- "  --zen-main-browser-background-toolbar: $background !important;" "$css"
+  grep -Fqx -- "  --zen-main-browser-background-toolbar-old: $background !important;" "$css"
+}
+
 mkdir -p \
   "$TEST_HOME" "$MOCK_BIN" "$THEME_DIR" "$ZEN_ROOT" \
   "$RELATIVE_PROFILE/chrome" "$ABSOLUTE_PROFILE" "$(dirname "$NATIVE_HOST")"
@@ -110,7 +125,7 @@ setup_output=$("$PROJECT_DIR/omarchy/omafox" setup 2>&1)
 [[ $setup_output == *"Restart Zen Browser once"* ]]
 
 for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
-  cmp "$ZEN_BRIDGE_SOURCE" "$profile/chrome/omafox.css"
+  assert_zen_bridge "$profile" '#0c1512'
   [[ $(grep -Fxc "$CSS_BEGIN" "$profile/chrome/userChrome.css") == 1 ]]
   [[ $(grep -Fxc "$CSS_END" "$profile/chrome/userChrome.css") == 1 ]]
   [[ $(grep -Fxc '@import url("omafox.css");' "$profile/chrome/userChrome.css") == 1 ]]
@@ -135,6 +150,20 @@ configured_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $configured_status == *"Zen profile: $RELATIVE_PROFILE (configured)"* ]]
 [[ $configured_status == *"Zen profile: $ABSOLUTE_PROFILE (configured)"* ]]
 
+# Sync refreshes the startup color and upgrades a legacy bridge in place.
+install -m 600 "$ZEN_BRIDGE_SOURCE" "$RELATIVE_PROFILE/chrome/omafox.css"
+cp "$RELATIVE_PROFILE/chrome/userChrome.css" "$TEST_ROOT/configured-userChrome.css"
+cp "$RELATIVE_PROFILE/user.js" "$TEST_ROOT/configured-user.js"
+cp "$TEST_DIR/fixtures/minimal-colors.toml" "$THEME_DIR/colors.toml"
+"$PROJECT_DIR/omarchy/omafox" sync >/dev/null
+for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
+  assert_zen_bridge "$profile" '#F0F0F0'
+  assert_not_contains '#0c1512' "$profile/chrome/omafox.css"
+done
+cmp "$TEST_ROOT/configured-userChrome.css" "$RELATIVE_PROFILE/chrome/userChrome.css"
+cmp "$TEST_ROOT/configured-user.js" "$RELATIVE_PROFILE/user.js"
+[[ ! -e $MISSING_PROFILE ]]
+
 # Setup is idempotent and refreshes a stale packaged bridge.
 "$PROJECT_DIR/omarchy/omafox" setup >/dev/null 2>&1
 [[ $(grep -Fxc "$CSS_BEGIN" "$RELATIVE_PROFILE/chrome/userChrome.css") == 1 ]]
@@ -143,10 +172,11 @@ printf '%s\n' '/* package update */' >> "$ZEN_BRIDGE_SOURCE"
 outdated_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $outdated_status == *"Zen profile: $RELATIVE_PROFILE (outdated)"* ]]
 "$PROJECT_DIR/omarchy/omafox" setup >/dev/null 2>&1
-cmp "$ZEN_BRIDGE_SOURCE" "$RELATIVE_PROFILE/chrome/omafox.css"
+assert_zen_bridge "$RELATIVE_PROFILE" '#F0F0F0'
 
 # Removal preflights every profile and refuses to delete an unowned collision.
 printf '%s\n' '/* existing user file */' > "$ABSOLUTE_PROFILE/chrome/omafox.css"
+"$PROJECT_DIR/omarchy/omafox" sync >/dev/null
 conflict_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $conflict_status == *"Zen profile: $ABSOLUTE_PROFILE (conflict)"* ]]
 if remove_error=$("$PROJECT_DIR/omarchy/omafox" remove 2>&1); then

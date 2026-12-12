@@ -78,7 +78,8 @@ STATE_FILE="$TEST_HOME/.local/state/omafox/theme.json"
 [[ -x $USER_HOOK ]]
 cmp "$SYSTEM_HOOK_SOURCE" "$USER_HOOK"
 [[ -f $STATE_FILE ]]
-cmp "$SYSTEM_ZEN_BRIDGE" "$ZEN_PROFILE/chrome/omafox.css"
+cmp -n "$(stat -c '%s' "$SYSTEM_ZEN_BRIDGE")" "$SYSTEM_ZEN_BRIDGE" "$ZEN_PROFILE/chrome/omafox.css"
+grep -Fqx -- '  --zen-main-browser-background: #0c1512 !important;' "$ZEN_PROFILE/chrome/omafox.css"
 grep -Fqx '@import url("omafox.css");' "$ZEN_PROFILE/chrome/userChrome.css"
 grep -Fqx 'user_pref("zen.theme.disable-lightweight", false);' "$ZEN_PROFILE/user.js"
 python3 - "$STATE_FILE" <<'PY'

@@ -67,7 +67,8 @@ once, setup also detects the profiles in `~/.config/zen/profiles.ini`,
 installs the Omafox CSS bridge into each existing profile, and enables the two
 Zen preferences it needs. Restart Zen once after setup. Run setup once for
 each desktop user who wants to use Omafox, and rerun it after creating a new
-Zen profile.
+Zen profile. For an existing setup, `omafox sync` refreshes the startup colors
+before the next Zen launch.
 
 If Firefox profiles exist, setup also installs a blank page stylesheet into
 each of them so the empty new tab page uses the current Omarchy background,
@@ -94,8 +95,8 @@ omarchy theme set catppuccin
 Click the Omafox button in either browser to see the active Omarchy theme,
 palette mode, last sync time, and connection status. The popup can also
 reapply the stored theme or clear it from that browser. In Zen, clearing the
-theme disables the scoped CSS bridge and reveals Zen's normal workspace
-theme again.
+live theme leaves the managed startup background active. The workspace
+gradient returns after removing the managed integration and restarting Zen.
 
 The command-line helper provides a few additional controls:
 
@@ -125,7 +126,9 @@ Omafox is made up of a few small parts:
   visibility in fullscreen.
 - For Zen profiles, `omafox setup` installs
   `chrome/omafox.css`, adds a managed import to `chrome/userChrome.css`, and
-  adds the required preferences to a managed block in `user.js`. Existing
+  adds the required preferences to a managed block in `user.js`. The theme
+  hook refreshes the background in `omafox.css` for the next launch so Zen
+  displays the Omarchy color before the add-on applies the live theme. Existing
   profile customizations outside those marked blocks are preserved. Setup
   refuses to overwrite an unrelated `chrome/omafox.css` file.
 - For Firefox profiles, `omafox setup` installs `chrome/omafox-blank-page.css`
