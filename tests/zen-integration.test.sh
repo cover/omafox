@@ -36,18 +36,42 @@ assert_not_contains() {
 }
 
 assert_zen_bridge() {
-  local profile=$1 background=$2 css
+  local profile=$1 background=$2 selected=$3 accent=$4 mode=$5 css bridge_size startup_css
 
   css="$profile/chrome/omafox.css"
-  cmp -n "$(stat -c '%s' "$ZEN_BRIDGE_SOURCE")" "$ZEN_BRIDGE_SOURCE" "$css"
-  grep -Fqx ':root:not([lwtheme]) #zen-main-app-wrapper {' "$css"
-  grep -Fqx ':root:not([lwtheme]) #zen-browser-background {' "$css"
-  grep -Fqx ':root:not([lwtheme]) #zen-toolbar-background {' "$css"
-  grep -Fqx -- "  --zen-themed-toolbar-bg-transparent: $background !important;" "$css"
-  grep -Fqx -- "  --zen-main-browser-background: $background !important;" "$css"
-  grep -Fqx -- "  --zen-main-browser-background-old: $background !important;" "$css"
-  grep -Fqx -- "  --zen-main-browser-background-toolbar: $background !important;" "$css"
-  grep -Fqx -- "  --zen-main-browser-background-toolbar-old: $background !important;" "$css"
+  bridge_size=$(stat -c '%s' "$ZEN_BRIDGE_SOURCE")
+  cmp -n "$bridge_size" "$ZEN_BRIDGE_SOURCE" "$css"
+  startup_css=$(tail -c "+$((bridge_size + 1))" "$css")
+  grep -Fqx ':root:not([lwtheme]) #zen-main-app-wrapper {' <<< "$startup_css"
+  grep -Fqx ':root:not([lwtheme]) #zen-browser-background {' <<< "$startup_css"
+  grep -Fqx ':root:not([lwtheme]) #zen-toolbar-background {' <<< "$startup_css"
+  grep -Fqx ':root:not([lwtheme]) zen-workspace {' <<< "$startup_css"
+  grep -Fqx ':root:not([lwtheme]) #urlbar[breakout-extend] .urlbar-background {' <<< "$startup_css"
+  grep -Fqx -- "  --zen-themed-toolbar-bg-transparent: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-main-browser-background: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-main-browser-background-old: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-main-browser-background-toolbar: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-main-browser-background-toolbar-old: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-urlbar-background-base: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --zen-urlbar-background-transparent: $background !important;" <<< "$startup_css"
+  grep -Fqx -- "  --tab-background-color-selected: $selected !important;" <<< "$startup_css"
+  grep -Fqx -- "  --tab-border-color-selected: $accent !important;" <<< "$startup_css"
+  grep -Fqx -- "  --tab-selected-outline-color: $accent !important;" <<< "$startup_css"
+  grep -Fqx "  color-scheme: $mode !important;" <<< "$startup_css"
+}
+
+assert_zen_urlbar_focus_text() {
+  local profile=$1 payload expected
+
+  payload=$("$PROJECT_DIR/omarchy/omafox" payload)
+  expected=$(node - "$PROJECT_DIR/extension/theme.js" "$payload" <<'JS'
+const [themeModule, payload] = process.argv.slice(2);
+const { parseThemeMessage, toFirefoxTheme } = require(themeModule);
+const theme = toFirefoxTheme(parseThemeMessage(JSON.parse(payload)));
+process.stdout.write(theme.colors.toolbar_field_text_focus);
+JS
+  )
+  grep -Fqx -- "  --toolbar-field-text-color-focus: $expected !important;" "$profile/chrome/omafox.css"
 }
 
 mkdir -p \
@@ -106,6 +130,9 @@ grep -Fq ':root[lwtheme] {' "$ZEN_BRIDGE_SOURCE"
 grep -Fq ':root[lwtheme] #zen-main-app-wrapper {' "$ZEN_BRIDGE_SOURCE"
 grep -Fq ':root[lwtheme]:not([zen-compact-mode="true"]) #navigator-toolbox {' "$ZEN_BRIDGE_SOURCE"
 grep -Fq ':root[lwtheme] #zen-toolbar-background {' "$ZEN_BRIDGE_SOURCE"
+grep -Fqx ':root[lwtheme] #urlbar[breakout-extend] .urlbar-background {' "$ZEN_BRIDGE_SOURCE"
+grep -Fqx -- '  --zen-urlbar-background-base: var(--zen-urlbar-background) !important;' "$ZEN_BRIDGE_SOURCE"
+grep -Fqx -- '  --zen-urlbar-background-transparent: var(--zen-urlbar-background) !important;' "$ZEN_BRIDGE_SOURCE"
 grep -Fq ':root[lwtheme] zen-workspace {' "$ZEN_BRIDGE_SOURCE"
 grep -Fq -- '--zen-main-browser-background:' "$ZEN_BRIDGE_SOURCE"
 grep -Fq -- '--zen-navigator-toolbox-background:' "$ZEN_BRIDGE_SOURCE"
@@ -125,7 +152,7 @@ setup_output=$("$PROJECT_DIR/omarchy/omafox" setup 2>&1)
 [[ $setup_output == *"Restart Zen Browser once"* ]]
 
 for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
-  assert_zen_bridge "$profile" '#0c1512'
+  assert_zen_bridge "$profile" '#0c1512' '#23372B' '#509475' dark
   [[ $(grep -Fxc "$CSS_BEGIN" "$profile/chrome/userChrome.css") == 1 ]]
   [[ $(grep -Fxc "$CSS_END" "$profile/chrome/userChrome.css") == 1 ]]
   [[ $(grep -Fxc '@import url("omafox.css");' "$profile/chrome/userChrome.css") == 1 ]]
@@ -149,6 +176,7 @@ grep -Fqx 'user_pref("example.existing", true);' "$RELATIVE_PROFILE/user.js"
 configured_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $configured_status == *"Zen profile: $RELATIVE_PROFILE (configured)"* ]]
 [[ $configured_status == *"Zen profile: $ABSOLUTE_PROFILE (configured)"* ]]
+assert_zen_urlbar_focus_text "$RELATIVE_PROFILE"
 
 # Sync refreshes the startup color and upgrades a legacy bridge in place.
 install -m 600 "$ZEN_BRIDGE_SOURCE" "$RELATIVE_PROFILE/chrome/omafox.css"
@@ -157,7 +185,7 @@ cp "$RELATIVE_PROFILE/user.js" "$TEST_ROOT/configured-user.js"
 cp "$TEST_DIR/fixtures/minimal-colors.toml" "$THEME_DIR/colors.toml"
 "$PROJECT_DIR/omarchy/omafox" sync >/dev/null
 for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
-  assert_zen_bridge "$profile" '#F0F0F0'
+  assert_zen_bridge "$profile" '#F0F0F0' '#E1E1E1' '#112233' light
   assert_not_contains '#0c1512' "$profile/chrome/omafox.css"
 done
 cmp "$TEST_ROOT/configured-userChrome.css" "$RELATIVE_PROFILE/chrome/userChrome.css"
@@ -172,7 +200,21 @@ printf '%s\n' '/* package update */' >> "$ZEN_BRIDGE_SOURCE"
 outdated_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $outdated_status == *"Zen profile: $RELATIVE_PROFILE (outdated)"* ]]
 "$PROJECT_DIR/omarchy/omafox" setup >/dev/null 2>&1
-assert_zen_bridge "$RELATIVE_PROFILE" '#F0F0F0'
+assert_zen_bridge "$RELATIVE_PROFILE" '#F0F0F0' '#E1E1E1' '#112233' light
+assert_zen_urlbar_focus_text "$RELATIVE_PROFILE"
+
+# Match the add-on when it skips the preferred color and when it uses its fallback.
+cat > "$THEME_DIR/colors.toml" <<'EOF'
+background = "#101010"
+bright_foreground = "#202020"
+light_foreground = "#f4ce90"
+dark_foreground = "#111111"
+EOF
+"$PROJECT_DIR/omarchy/omafox" sync >/dev/null
+assert_zen_urlbar_focus_text "$RELATIVE_PROFILE"
+sed -i 's/#f4ce90/#181818/' "$THEME_DIR/colors.toml"
+"$PROJECT_DIR/omarchy/omafox" sync >/dev/null
+assert_zen_urlbar_focus_text "$RELATIVE_PROFILE"
 
 # Removal preflights every profile and refuses to delete an unowned collision.
 printf '%s\n' '/* existing user file */' > "$ABSOLUTE_PROFILE/chrome/omafox.css"

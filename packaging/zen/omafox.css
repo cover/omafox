@@ -82,6 +82,12 @@
   --zen-main-browser-background-toolbar-old: var(--toolbar-background-color, var(--lwt-accent-color)) !important;
 }
 
+/* Zen gives its expanded URL bar separate opaque and acrylic backgrounds. */
+:root[lwtheme] #urlbar[breakout-extend] .urlbar-background {
+  --zen-urlbar-background-base: var(--zen-urlbar-background) !important;
+  --zen-urlbar-background-transparent: var(--zen-urlbar-background) !important;
+}
+
 /* Zen overrides selected-tab colors on each workspace. Inherit the live
  * WebExtension values so selected labels retain the contrast chosen above. */
 :root[lwtheme] zen-workspace {

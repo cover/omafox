@@ -36,6 +36,7 @@ readonly FIREFOX_CHROME_BEGIN='/* BEGIN OMAFOX FIREFOX CHROME */'
 readonly FIREFOX_CHROME_END='/* END OMAFOX FIREFOX CHROME */'
 ZEN_CONFIGURED_COUNT=0
 FIREFOX_CONFIGURED_COUNT=0
+declare -A OMAFOX_PALETTE=()
 readonly -a PALETTE_KEYS=(
   mode
   accent selection muted
@@ -277,7 +278,7 @@ require_quattro() {
 
 read_palette() {
   local line key value
-  declare -gA OMAFOX_PALETTE=()
+  OMAFOX_PALETTE=()
 
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line == *"="* ]] || continue
@@ -462,9 +463,40 @@ validate_zen_bridge() {
   [[ ! -f $target ]] || zen_bridge_owned "$target" || fail "refusing to modify unmanaged Zen bridge: $target"
 }
 
-zen_bridge_css() {
-  local toolbar_background=$1
+zen_urlbar_focus_text_color() {
+  local key color
 
+  # Match toolbar_field_text_focus in extension/theme.js, including its contrast fallback.
+  for key in background bright_foreground light_foreground dark_foreground darker_background lighter_background; do
+    color=${OMAFOX_PALETTE[$key]}
+    printf '%s %d %d %d\n' "$color" \
+      "$((16#${color:1:2}))" "$((16#${color:3:2}))" "$((16#${color:5:2}))"
+  done | LC_ALL=C awk '
+    function linear(channel) {
+      channel /= 255
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ^ 2.4
+    }
+    function contrast(first, second) {
+      return first >= second ? (first + 0.05) / (second + 0.05) : (second + 0.05) / (first + 0.05)
+    }
+    {
+      luminance = 0.2126 * linear($2) + 0.7152 * linear($3) + 0.0722 * linear($4)
+      if (NR == 1) background = luminance
+      else if (text == "" && contrast(background, luminance) >= 4.5) text = $1
+    }
+    END {
+      if (text != "") print text
+      else print (contrast(background, 0) >= contrast(background, 1) ? "#000000" : "#FFFFFF")
+    }
+  '
+}
+
+zen_bridge_css() {
+  local toolbar_background=${OMAFOX_PALETTE[dark_background]}
+  local selected_tab_background=${OMAFOX_PALETTE[lighter_background]}
+  local urlbar_focus_text
+
+  urlbar_focus_text=$(zen_urlbar_focus_text_color) || return 1
   cat "$ZEN_BRIDGE_SOURCE" || return 1
   cat <<EOF
 
@@ -482,6 +514,37 @@ zen_bridge_css() {
   --zen-main-browser-background-toolbar: $toolbar_background !important;
   --zen-main-browser-background-toolbar-old: $toolbar_background !important;
 }
+
+/* Match the live colors of the expanded URL bar and selected sidebar tab. */
+:root:not([lwtheme]),
+:root:not([lwtheme]) toolbar {
+  color-scheme: ${OMAFOX_PALETTE[mode]} !important;
+}
+
+:root:not([lwtheme]) {
+  --toolbox-textcolor: var(--toolbar-text-color) !important;
+  --tab-background-color-selected: $selected_tab_background !important;
+  --tab-border-color-selected: ${OMAFOX_PALETTE[accent]} !important;
+  --tab-selected-outline-color: ${OMAFOX_PALETTE[accent]} !important;
+}
+
+:root:not([lwtheme]) zen-workspace {
+  --tab-background-color-selected: inherit !important;
+  --tab-text-color-selected: light-dark(black, white) !important;
+
+  @supports (color: contrast-color(white)) {
+    --tab-text-color-selected: contrast-color($selected_tab_background) !important;
+  }
+}
+
+:root:not([lwtheme]) #urlbar[breakout-extend] .urlbar-background {
+  --zen-urlbar-background-base: $toolbar_background !important;
+  --zen-urlbar-background-transparent: $toolbar_background !important;
+}
+
+:root:not([lwtheme]) #urlbar[breakout-extend] {
+  --toolbar-field-text-color-focus: $urlbar_focus_text !important;
+}
 EOF
 }
 
@@ -490,7 +553,7 @@ write_zen_bridge() {
 
   validate_zen_bridge "$target"
   temporary_file=$(mktemp "$(dirname "$target")/.omafox.css.XXXXXX")
-  if ! zen_bridge_css "${OMAFOX_PALETTE[dark_background]}" > "$temporary_file" \
+  if ! zen_bridge_css > "$temporary_file" \
       || ! chmod 600 "$temporary_file" \
       || ! mv -fT "$temporary_file" "$target"; then
     rm -f "$temporary_file"
@@ -943,7 +1006,7 @@ managed_marker_present() {
 }
 
 zen_profile_status() {
-  local profile=$1 toolbar_background=$2 bridge user_chrome user_prefs
+  local profile=$1 bridge user_chrome user_prefs
 
   bridge="$profile/chrome/omafox.css"
   user_chrome="$profile/chrome/userChrome.css"
@@ -952,8 +1015,8 @@ zen_profile_status() {
   if [[ -e $bridge || -L $bridge ]] && ! zen_bridge_owned "$bridge"; then
     printf 'conflict'
   elif zen_bridge_configured "$profile"; then
-    if [[ -n $toolbar_background && -f $ZEN_BRIDGE_SOURCE ]] \
-        && ! cmp -s "$bridge" <(zen_bridge_css "$toolbar_background"); then
+    if [[ -n ${OMAFOX_PALETTE[dark_background]-} && -f $ZEN_BRIDGE_SOURCE ]] \
+        && ! cmp -s "$bridge" <(zen_bridge_css); then
       printf 'outdated'
     else
       printf 'configured'
@@ -968,7 +1031,7 @@ zen_profile_status() {
 }
 
 show_zen_status() {
-  local profile found=0 toolbar_background=""
+  local profile found=0
   local -a profiles=()
 
   if [[ ! -f $ZEN_PROFILES_FILE ]]; then
@@ -978,14 +1041,13 @@ show_zen_status() {
 
   if [[ -f $QUATTRO_THEME_DIR/colors.toml && -r $QUATTRO_THEME_DIR/colors.toml ]]; then
     read_palette
-    toolbar_background=${OMAFOX_PALETTE[dark_background]}
   fi
 
   mapfile -t profiles < <(list_unique_zen_profiles)
   for profile in "${profiles[@]}"; do
     found=1
     if [[ -d $profile ]]; then
-      printf 'Zen profile: %s (%s)\n' "$profile" "$(zen_profile_status "$profile" "$toolbar_background")"
+      printf 'Zen profile: %s (%s)\n' "$profile" "$(zen_profile_status "$profile")"
     else
       printf 'Zen profile: %s (missing)\n' "$profile"
     fi
