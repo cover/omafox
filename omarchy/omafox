@@ -34,6 +34,8 @@ readonly BLANK_PAGE_PREFS_BEGIN='// BEGIN OMAFOX FIREFOX BLANK PAGE'
 readonly BLANK_PAGE_PREFS_END='// END OMAFOX FIREFOX BLANK PAGE'
 readonly FIREFOX_CHROME_BEGIN='/* BEGIN OMAFOX FIREFOX CHROME */'
 readonly FIREFOX_CHROME_END='/* END OMAFOX FIREFOX CHROME */'
+readonly FIREFOX_BLANK_PAGE_IMPORT='@import url("omafox-blank-page.css");'
+readonly FIREFOX_TRANSPARENT_PREF='user_pref("browser.tabs.allow_transparent_browser", true);'
 ZEN_CONFIGURED_COUNT=0
 FIREFOX_CONFIGURED_COUNT=0
 declare -A OMAFOX_PALETTE=()
@@ -721,21 +723,42 @@ setup_zen_profiles() {
 }
 
 blank_page_css() {
-  printf '%s\n' "$BLANK_PAGE_MARKER"
-  printf '%s\n' '@-moz-document url("about:newtab") {'
-  printf '%s\n' '  @media not -moz-pref("browser.newtabpage.enabled") {'
-  printf '    :root {\n'
-  printf '      background-color: %s !important;\n' "${OMAFOX_PALETTE[background]}"
-  printf '      color-scheme: %s !important;\n' "${OMAFOX_PALETTE[mode]}"
-  printf '    }\n'
-  printf '%s\n' '  }'
-  printf '%s\n' '}'
-  printf '%s\n' '@-moz-document url("chrome://browser/content/blanktab.html") {'
-  printf '  :root {\n'
-  printf '    background-color: %s !important;\n' "${OMAFOX_PALETTE[background]}"
-  printf '    color-scheme: %s !important;\n' "${OMAFOX_PALETTE[mode]}"
-  printf '  }\n'
-  printf '}\n'
+  cat <<EOF
+$BLANK_PAGE_MARKER
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+  :root:not([privatebrowsingmode="temporary"]) {
+    --omafox-blank-page-background: var(--lwt-accent-color, ${OMAFOX_PALETTE[background]});
+
+    @media not -moz-pref("browser.newtabpage.enabled") {
+      --tabpanel-background-color: var(--omafox-blank-page-background) !important;
+    }
+
+    /* Keep the same backdrop when the user starts typing in a new tab. */
+    &:has(#urlbar[pageproxystate="invalid"]):has(
+      #urlbar-input:placeholder-shown,
+      .tabbrowser-tab[selected][image="chrome://branding/content/icon32.png"]
+    )
+      #tabbrowser-tabpanels browser[primary="true"][transparent] {
+      background-color: var(--omafox-blank-page-background);
+    }
+  }
+
+  /* Match the default light canvas for web pages that supply no background. */
+  #tabbrowser-tabpanels browser[transparent]:not([blank], [pendingpaint]) {
+    background-color: white;
+  }
+}
+
+@media -moz-pref("browser.tabs.allow_transparent_browser") {
+  /* Match the default canvas for web pages that opt into a dark scheme. */
+  @-moz-document url-prefix("https:"), url-prefix("http:"), url-prefix("file:"),
+    url-prefix("data:"), url-prefix("blob:"), url-prefix("moz-extension:") {
+    :root {
+      background-color: light-dark(transparent, Canvas);
+    }
+  }
+}
+EOF
 }
 
 blank_page_owned() {
@@ -770,8 +793,10 @@ blank_page_configured() {
 
   blank_page_owned "$profile/chrome/omafox-blank-page.css" \
     && managed_block_present "$profile/chrome/userChrome.css" "$FIREFOX_CHROME_BEGIN" "$FIREFOX_CHROME_END" \
+    && grep -Fqx "$FIREFOX_BLANK_PAGE_IMPORT" "$profile/chrome/userChrome.css" \
     && managed_block_present "$profile/chrome/userContent.css" "$BLANK_PAGE_CSS_BEGIN" "$BLANK_PAGE_CSS_END" \
-    && managed_block_present "$profile/user.js" "$BLANK_PAGE_PREFS_BEGIN" "$BLANK_PAGE_PREFS_END"
+    && managed_block_present "$profile/user.js" "$BLANK_PAGE_PREFS_BEGIN" "$BLANK_PAGE_PREFS_END" \
+    && grep -Fqx "$FIREFOX_TRANSPARENT_PREF" "$profile/user.js"
 }
 
 refresh_blank_page_styles() {
@@ -795,7 +820,7 @@ install_blank_page_user_content() {
 
   {
     printf '%s\n' "$BLANK_PAGE_CSS_BEGIN"
-    printf '%s\n' '@import url("omafox-blank-page.css");'
+    printf '%s\n' "$FIREFOX_BLANK_PAGE_IMPORT"
     printf '\n'
     printf '%s\n' "$BLANK_PAGE_CSS_END"
     emit_without_managed_block "$target" "$BLANK_PAGE_CSS_BEGIN" "$BLANK_PAGE_CSS_END"
@@ -814,6 +839,7 @@ install_blank_page_prefs() {
     emit_without_managed_block "$target" "$BLANK_PAGE_PREFS_BEGIN" "$BLANK_PAGE_PREFS_END"
     printf '%s\n' "$BLANK_PAGE_PREFS_BEGIN"
     printf '%s\n' 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+    printf '%s\n' "$FIREFOX_TRANSPARENT_PREF"
     printf '%s\n' "$BLANK_PAGE_PREFS_END"
   } > "$temporary_file"
 
@@ -828,11 +854,7 @@ install_firefox_user_chrome() {
 
   {
     printf '%s\n' "$FIREFOX_CHROME_BEGIN"
-    printf '%s\n' '@media not -moz-pref("browser.newtabpage.enabled") {'
-    printf '%s\n' '  :root:not([privatebrowsingmode="temporary"]) {'
-    printf '%s\n' '    --tabpanel-background-color: var(--lwt-accent-color) !important;'
-    printf '%s\n' '  }'
-    printf '%s\n' '}'
+    printf '%s\n' "$FIREFOX_BLANK_PAGE_IMPORT"
     printf '%s\n' "$FIREFOX_CHROME_END"
     emit_without_managed_block "$target" "$FIREFOX_CHROME_BEGIN" "$FIREFOX_CHROME_END"
   } > "$temporary_file"
@@ -914,10 +936,7 @@ firefox_profile_status() {
 
   if [[ -e $css_target || -L $css_target ]] && ! blank_page_owned "$css_target"; then
     printf 'conflict'
-  elif blank_page_owned "$css_target" \
-      && managed_block_present "$user_chrome" "$FIREFOX_CHROME_BEGIN" "$FIREFOX_CHROME_END" \
-      && managed_block_present "$user_content" "$BLANK_PAGE_CSS_BEGIN" "$BLANK_PAGE_CSS_END" \
-      && managed_block_present "$user_prefs" "$BLANK_PAGE_PREFS_BEGIN" "$BLANK_PAGE_PREFS_END"; then
+  elif blank_page_configured "$profile"; then
     printf 'configured'
   elif [[ -e $css_target ]] \
       || managed_marker_present "$user_chrome" "$FIREFOX_CHROME_BEGIN" "$FIREFOX_CHROME_END" \

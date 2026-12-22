@@ -71,10 +71,9 @@ Zen profile. For an existing setup, `omafox sync` refreshes the startup colors
 before the next Zen launch.
 
 If Firefox profiles exist, setup also installs a blank page stylesheet into
-each of them so the empty new tab page uses the current Omarchy background,
-plus a userChrome rule that colors the tab-panel backdrop. The stylesheet is
-regenerated on every theme change, but Firefox only reads it at startup, so
-restart Firefox to pick up a new theme's blank-page color.
+each of them. Restart Firefox once after setup to load it. After that, blank
+tabs follow the Omarchy background as themes change. If upgrading from the
+older blank page stylesheet, rerun `omafox setup` before restarting Firefox.
 
 The add-on applies separator colors immediately through Firefox's theme API.
 If upgrading from a version that installed separator CSS, update the add-on,
@@ -131,17 +130,13 @@ Omafox is made up of a few small parts:
   displays the Omarchy color before the add-on applies the live theme. Existing
   profile customizations outside those marked blocks are preserved. Setup
   refuses to overwrite an unrelated `chrome/omafox.css` file.
-- For Firefox profiles, `omafox setup` installs `chrome/omafox-blank-page.css`
-  with the current background color, adds a managed import to
-  `chrome/userContent.css`, and enables user stylesheets in a managed
-  `user.js` block. The stylesheet covers both `about:newtab` (only while the
-  built-in new tab page is disabled) and `blanktab.html`. The theme hook
-  regenerates it whenever the Omarchy theme changes; restart Firefox to apply
-  the new color. Setup refuses to overwrite an unrelated
+- For Firefox profiles, `omafox setup` installs `chrome/omafox-blank-page.css`,
+  adds managed imports to `chrome/userChrome.css` and `chrome/userContent.css`,
+  and enables user stylesheets and transparent tab rendering in a managed
+  `user.js` block. Blank tabs show the browser backdrop, which takes its color
+  from the live Firefox theme. The theme hook saves the latest palette color
+  as a startup fallback. Setup refuses to overwrite an unrelated
   `chrome/omafox-blank-page.css` file.
-  A managed `userChrome.css` block colors the tab-panel backdrop with the
-  theme background, so opening a new tab no longer flashes Firefox's default
-  box color when the built-in new tab page is disabled.
 
 The flow is:
 
@@ -203,9 +198,9 @@ customizations.
 Firefox and Zen copy `user.js` values into `prefs.js` when they start, so the
 preferences
 `toolkit.legacyUserProfileCustomizations.stylesheets` and
-`zen.theme.disable-lightweight` may remain as user-set values after removal.
-Use Reset for those entries in `about:config` if you want to return them to
-Zen's defaults.
+`zen.theme.disable-lightweight` or `browser.tabs.allow_transparent_browser`
+may remain as user-set values after removal. Use Reset for those entries in
+`about:config` to return them to the browser's defaults.
 
 ## Acknowledgements
 

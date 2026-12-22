@@ -75,6 +75,8 @@ cp "$RELATIVE_PROFILE/user.js" "$TEST_ROOT/original-user.js"
 printf '%s\n' '#TabsToolbar { color: red; }' > "$RELATIVE_PROFILE/chrome/userChrome.css"
 chmod 640 "$RELATIVE_PROFILE/chrome/userChrome.css"
 cp "$RELATIVE_PROFILE/chrome/userChrome.css" "$TEST_ROOT/original-userChrome.css"
+printf '%s\n' '/* My own content styles */' > "$RELATIVE_PROFILE/chrome/userContent.css"
+cp "$RELATIVE_PROFILE/chrome/userContent.css" "$TEST_ROOT/original-userContent.css"
 
 export HOME="$TEST_HOME"
 export PATH="$MOCK_BIN:$PATH"
@@ -102,6 +104,24 @@ $CHROME_BEGIN
 $CHROME_END
 EOF
 
+cat >> "$RELATIVE_PROFILE/chrome/userContent.css" <<EOF
+$CSS_BEGIN
+@import url("omafox-blank-page.css");
+
+$CSS_END
+EOF
+cat > "$RELATIVE_PROFILE/chrome/omafox-blank-page.css" <<EOF
+$BLANK_MARKER
+@-moz-document url("about:newtab") {
+  :root { background-color: #111c18 !important; }
+}
+EOF
+cat >> "$RELATIVE_PROFILE/user.js" <<EOF
+$PREFS_BEGIN
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+$PREFS_END
+EOF
+
 setup_output=$("$PROJECT_DIR/omarchy/omafox" setup 2>&1)
 [[ $(grep -Fc "Configured Firefox profile: $RELATIVE_PROFILE" <<< "$setup_output") == 1 ]]
 [[ $(grep -Fc "Configured Firefox profile: $ABSOLUTE_PROFILE" <<< "$setup_output") == 1 ]]
@@ -111,17 +131,17 @@ setup_output=$("$PROJECT_DIR/omarchy/omafox" setup 2>&1)
 for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
   css="$profile/chrome/omafox-blank-page.css"
   [[ $(sed -n '1p' "$css") == "$BLANK_MARKER" ]]
-  grep -Fq '@-moz-document url("about:newtab")' "$css"
+  grep -Fq '@-moz-document url("chrome://browser/content/browser.xhtml")' "$css"
   grep -Fq '@media not -moz-pref("browser.newtabpage.enabled")' "$css"
-  grep -Fq '@-moz-document url("chrome://browser/content/blanktab.html")' "$css"
-  [[ $(grep -Fc 'background-color: #111c18 !important;' "$css") == 2 ]]
-  grep -Fq 'color-scheme: dark !important;' "$css"
+  grep -Fq -- '--omafox-blank-page-background: var(--lwt-accent-color, #111c18);' "$css"
+  grep -Fq -- '--tabpanel-background-color: var(--omafox-blank-page-background) !important;' "$css"
+  grep -Fq 'background-color: var(--omafox-blank-page-background);' "$css"
+  grep -Fq 'background-color: white;' "$css"
+  grep -Fq 'background-color: light-dark(transparent, Canvas);' "$css"
   [[ $(stat -c '%a' "$css") == 600 ]]
   [[ $(grep -Fxc "$CHROME_BEGIN" "$profile/chrome/userChrome.css") == 1 ]]
   [[ $(grep -Fxc "$CHROME_END" "$profile/chrome/userChrome.css") == 1 ]]
-  [[ $(grep -Fxc '@media not -moz-pref("browser.newtabpage.enabled") {' "$profile/chrome/userChrome.css") == 1 ]]
-  [[ $(grep -Fxc '  :root:not([privatebrowsingmode="temporary"]) {' "$profile/chrome/userChrome.css") == 1 ]]
-  [[ $(grep -Fxc '    --tabpanel-background-color: var(--lwt-accent-color) !important;' "$profile/chrome/userChrome.css") == 1 ]]
+  [[ $(grep -Fxc '@import url("omafox-blank-page.css");' "$profile/chrome/userChrome.css") == 1 ]]
   assert_not_contains '.browserContainer' "$profile/chrome/userChrome.css"
   assert_not_contains 'border-' "$profile/chrome/userChrome.css"
   [[ $(grep -Fxc "$CSS_BEGIN" "$profile/chrome/userContent.css") == 1 ]]
@@ -130,8 +150,10 @@ for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
   [[ $(grep -Fxc "$PREFS_BEGIN" "$profile/user.js") == 1 ]]
   [[ $(grep -Fxc "$PREFS_END" "$profile/user.js") == 1 ]]
   [[ $(grep -Fxc 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);' "$profile/user.js") == 1 ]]
+  [[ $(grep -Fxc 'user_pref("browser.tabs.allow_transparent_browser", true);' "$profile/user.js") == 1 ]]
 done
 
+grep -Fqx '/* My own content styles */' "$RELATIVE_PROFILE/chrome/userContent.css"
 [[ $(stat -c '%a' "$RELATIVE_PROFILE/user.js") == 640 ]]
 [[ $(stat -c '%a' "$RELATIVE_PROFILE/chrome/userChrome.css") == 640 ]]
 [[ $(stat -c '%a' "$ABSOLUTE_PROFILE/chrome") == 700 ]]
@@ -144,11 +166,12 @@ configured_status=$("$PROJECT_DIR/omarchy/omafox" status)
 [[ $configured_status == *"Firefox profile: $RELATIVE_PROFILE (configured)"* ]]
 [[ $configured_status == *"Firefox profile: $ABSOLUTE_PROFILE (configured)"* ]]
 
-# A theme change regenerates the blank page color for configured profiles only.
+# A theme change updates the startup fallback.
 sed -i 's/^background = .*/background = "#222233"/' "$THEME_DIR/colors.toml"
 "$PROJECT_DIR/omarchy/omafox" sync >/dev/null
-grep -Fq 'background-color: #222233 !important;' "$RELATIVE_PROFILE/chrome/omafox-blank-page.css"
-grep -Fq 'background-color: #222233 !important;' "$ABSOLUTE_PROFILE/chrome/omafox-blank-page.css"
+for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
+  grep -Fq 'var(--lwt-accent-color, #222233)' "$profile/chrome/omafox-blank-page.css"
+done
 
 # Setup is idempotent.
 "$PROJECT_DIR/omarchy/omafox" setup >/dev/null 2>&1
@@ -171,7 +194,6 @@ rm -f "$ABSOLUTE_PROFILE/chrome/omafox-blank-page.css"
 "$PROJECT_DIR/omarchy/omafox" remove >/dev/null
 for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
   [[ ! -e $profile/chrome/omafox-blank-page.css ]]
-  [[ ! -e $profile/chrome/userContent.css ]]
   if [[ -f $profile/user.js ]]; then
     assert_not_contains "$PREFS_BEGIN" "$profile/user.js"
   fi
@@ -181,6 +203,8 @@ for profile in "$RELATIVE_PROFILE" "$ABSOLUTE_PROFILE"; do
 done
 cmp "$TEST_ROOT/original-user.js" "$RELATIVE_PROFILE/user.js"
 cmp "$TEST_ROOT/original-userChrome.css" "$RELATIVE_PROFILE/chrome/userChrome.css"
+cmp "$TEST_ROOT/original-userContent.css" "$RELATIVE_PROFILE/chrome/userContent.css"
 [[ ! -e $ABSOLUTE_PROFILE/chrome/userChrome.css ]]
+[[ ! -e $ABSOLUTE_PROFILE/chrome/userContent.css ]]
 
 echo "firefox-integration.test.sh: ok"
