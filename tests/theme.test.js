@@ -73,8 +73,14 @@ assert.deepEqual(record.palette, palette);
 const firefoxTheme = toFirefoxTheme(record);
 assert.equal(firefoxTheme.colors.frame, palette.background);
 assert.equal(firefoxTheme.colors.tab_line, palette.accent);
-assert.equal(firefoxTheme.colors.toolbar_field_highlight, palette.selection);
-assert.equal(firefoxTheme.colors.toolbar_field_highlight_text, palette.bright_foreground);
+// The selection color is too close to the field background, so the accent is used.
+assert.equal(firefoxTheme.colors.toolbar_field_highlight, palette.accent);
+assert.ok(
+  contrastRatio(
+    firefoxTheme.colors.toolbar_field_highlight,
+    firefoxTheme.colors.toolbar_field_highlight_text
+  ) >= 4.5
+);
 assert.equal(firefoxTheme.colors.button_background_active, palette.selection);
 assert.equal(firefoxTheme.colors.popup_highlight, palette.selection);
 assert.equal(firefoxTheme.colors.sidebar_highlight, palette.selection);
@@ -91,6 +97,7 @@ const lowContrastHighlightTheme = toFirefoxTheme({
     bright_foreground: "#FEFBFB"
   }
 });
+assert.equal(lowContrastHighlightTheme.colors.toolbar_field_highlight, "#FDFAFA");
 assert.equal(lowContrastHighlightTheme.colors.toolbar_field_highlight_text, palette.background);
 
 const lowContrastIconTheme = toFirefoxTheme({
@@ -149,7 +156,8 @@ const monochromePalette = Object.fromEntries(
   PALETTE_KEYS.map((key) => [key, key === "mode" ? "dark" : "#777777"])
 );
 const fallbackHighlightTheme = toFirefoxTheme({ ...record, palette: monochromePalette });
-assert.equal(fallbackHighlightTheme.colors.toolbar_field_highlight_text, "#000000");
+assert.equal(fallbackHighlightTheme.colors.toolbar_field_highlight, "#000000");
+assert.equal(fallbackHighlightTheme.colors.toolbar_field_highlight_text, "#777777");
 
 assert.throws(
   () => parseThemeMessage({

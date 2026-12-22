@@ -196,7 +196,17 @@
       color.bright_foreground,
       chromeTextAlternatives
     );
-    const highlightText = readableTextColor(color.selection, color.bright_foreground, [
+    const fieldHighlight = readableBackgroundColor(
+      [color.background],
+      color.selection,
+      [
+        color.accent,
+        color.blue,
+        color.bright_blue,
+        color.muted
+      ]
+    );
+    const highlightText = readableTextColor(fieldHighlight, color.bright_foreground, [
       color.foreground,
       color.light_foreground,
       color.dark_foreground,
@@ -273,7 +283,7 @@
         toolbar_field_text_focus: toolbarFieldFocusText,
         toolbar_field_border: color.muted,
         toolbar_field_border_focus: color.bright_blue,
-        toolbar_field_highlight: color.selection,
+        toolbar_field_highlight: fieldHighlight,
         toolbar_field_highlight_text: highlightText,
         button_background_hover: buttonBackgroundHover,
         button_background_active: buttonBackgroundActive,

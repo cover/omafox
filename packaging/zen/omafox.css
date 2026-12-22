@@ -94,3 +94,9 @@
   --tab-background-color-selected: inherit !important;
   --tab-selected-textcolor: inherit !important;
 }
+
+/* Web page dropdowns take their text color from the page's color scheme, not
+ * from the theme. Take the background from the same scheme to keep them readable. */
+:root[lwtheme] #ContentSelectDropdown > menupopup {
+  --panel-background-color: Menu !important;
+}
