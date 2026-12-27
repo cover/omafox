@@ -100,3 +100,16 @@
 :root[lwtheme] #ContentSelectDropdown > menupopup {
   --panel-background-color: Menu !important;
 }
+
+/* The Better Find Bar mod fills the find bar with the accent. Use the toolbar
+ * background its text is made for, unless a custom background is set. */
+@media not -moz-pref("theme-better_find_bar-enable_custom_background") {
+  :root[lwtheme] {
+    --better-findbar-background-color: var(--toolbar-background-color, var(--lwt-accent-color)) !important;
+  }
+}
+
+/* Zen fills toasts and the Little Zen notice with the accent. */
+:root[lwtheme] :is(.zen-toast, #zen-little-window-intro) {
+  color: contrast-color(var(--zen-primary-color)) !important;
+}
